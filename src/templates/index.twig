@@ -17,7 +17,7 @@
                     {{ forms.textField({
                         id: 'ipAddress',
                         name: 'ipAddress',
-                        placeholder: 'Enter IP address'|t('login-lockdown'),
+                        placeholder: 'IP address, or IPv6 network such as 2001:db8:1:2::/64'|t('login-lockdown'),
                         required: true,
                     }) }}
                 </div>
@@ -49,6 +49,9 @@
                         <tr{% if isExpired %} class="disabled"{% endif %}>
                             <td>
                                 <strong>{{ ip.ipAddress }}</strong>
+                                {% if '/' in ip.ipAddress %}
+                                    <span class="light" title="{{ 'Covers every address in this IPv6 network'|t('login-lockdown') }}">{{ 'IPv6 /{len}'|t('login-lockdown', {len: ip.ipAddress|split('/')|last}) }}</span>
+                                {% endif %}
                                 {% if isExpired %}
                                     <span class="status off" title="{{ 'Expired'|t('login-lockdown') }}"></span>
                                 {% else %}

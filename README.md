@@ -15,7 +15,8 @@ Craft already slows down password guessing. Login Lockdown adds what Craft doesn
 | **Block an IP** after failed logins across *any* usernames | — | — | ✓ Threshold and window you set (default 5 in 15 minutes) |
 | **Long lockouts** that grow while the attack continues | — | — | ✓ Default 24 hours, extended on every blocked attempt |
 | Cover the whole control panel and front-end login forms | — | — | ✓ |
-| Allowlist your own IPs | — | — | ✓ |
+| Count a rotating **IPv6** client as one (by network, default /64) | — | — | ✓ |
+| Allowlist your own IPs and ranges | — | — | ✓ |
 | See and manage blocked IPs and attempt history | — | — | ✓ Control panel screen and CLI |
 | Get told when an IP is blocked | — | — | ✓ Email and Pushover |
 
@@ -24,12 +25,26 @@ Craft's account lockout protects the account, but an attacker can use it to lock
 ## How It Works
 
 1. When a user fails to log in (to either the Control Panel or a front-end login form), the plugin records the attempt along with their IP address
-2. If the same IP address exceeds the maximum allowed failed attempts within the configured time window, the IP is blocked
+2. If the same client exceeds the maximum allowed failed attempts within the configured time window, it is blocked. A client is one IPv4 address, or one IPv6 network (a /64 by default; see [How IPv6 clients are counted](#how-ipv6-clients-are-counted))
 3. Blocked IPs receive a 403 Forbidden response when attempting to log in via the Control Panel or front-end forms
 4. After the lockout duration expires, the IP is automatically unblocked
 5. Whitelisted IPs are never blocked, regardless of failed attempts
 
 **Note:** Both Control Panel and front-end login forms are protected by default. Front-end protection can be disabled in the settings if desired.
+
+### How IPv6 clients are counted
+
+An ISP or host gives each IPv6 customer at least a /64: 2^64 addresses that one home or server can use freely, and that most operating systems rotate on their own. Blocking a single IPv6 address would do nothing, because the next attempt comes from the address next to it.
+
+So Login Lockdown counts and blocks IPv6 by network. With the default **IPv6 Prefix Length** of 64, failed logins from `2001:db8:1:2::5` and `2001:db8:1:2::6` both count against `2001:db8:1:2::/64`, and a block covers that whole network. IPv4 addresses are counted one by one, as before. An IPv4 address written in IPv6 form (`::ffff:203.0.113.5`) is treated as the IPv4 address.
+
+- **64** (default): one customer's network. Blocking it affects everyone in that home or office, the same as blocking an IPv4 address shared behind a router.
+- **56** or **48**: many ISPs hand out a whole /56 or /48, so an attacker can still move between /64s inside it. A shorter prefix closes that gap but puts more innocent visitors in the same block.
+- **128**: every address counts separately, as before 2.3.0.
+
+Changing the setting doesn't release existing blocks: a block keeps covering the network it was created for until it expires. Failed attempts recorded under the old setting stop counting once they fall outside the Attempt Window.
+
+The Blocked IPs page and the CLI show an IPv6 block as a network, such as `2001:db8:1:2::/64`. Each failed attempt still records the real address, which `login-lockdown/block/check` lists.
 
 ### How the client IP is determined
 
@@ -186,7 +201,8 @@ Configure the plugin via **Settings → Login Lockdown** in the control panel.
 | Attempt Window | `900` | integer | Time window in seconds for counting failed attempts (15 min) |
 | Lockout Duration | `86400` | integer | How long to block an IP in seconds (24 hours) |
 | Block Message | (see below) | string | Message displayed to blocked users |
-| Whitelisted IP Addresses | (none) | array | IPs that should never be blocked |
+| IPv6 Prefix Length | `64` | integer | IPv6 addresses sharing this many leading bits count as one client: `48`, `56`, `64` or `128` (exact address). See [How IPv6 clients are counted](#how-ipv6-clients-are-counted) |
+| Whitelisted IP Addresses | (none) | array | IP addresses and CIDR ranges that should never be blocked |
 
 **Default block message**: "Access temporarily blocked due to too many failed login attempts. Please try again later."
 
@@ -223,6 +239,7 @@ LOGIN_LOCKDOWN_PROTECT_FRONTEND=true
 LOGIN_LOCKDOWN_MAX_ATTEMPTS=3
 LOGIN_LOCKDOWN_ATTEMPT_WINDOW=600
 LOGIN_LOCKDOWN_LOCKOUT_DURATION=3600
+LOGIN_LOCKDOWN_IPV6_PREFIX=64
 
 # Notification settings
 LOGIN_LOCKDOWN_NOTIFY=true
@@ -322,7 +339,13 @@ Whitelisted IPs are never blocked, even if they exceed the failed attempt thresh
 - Trusted administrator IPs
 - Automated testing systems
 
-Add whitelisted IPs via the Control Panel settings page using the editable table.
+Add whitelisted IPs via the Control Panel settings page using the editable table. Each row can be:
+
+- **An IPv4 address**, such as `198.51.100.7`: that address only.
+- **A CIDR range**, IPv4 or IPv6, such as `203.0.113.0/24` or `2001:db8:1:2::/64`: every address in it.
+- **A single IPv6 address**, such as `2001:db8:1:2::5`: its /64, because your own IPv6 address changes over time. At an IPv6 Prefix Length of 128 it's the exact address. To whitelist a larger network, enter it as a range.
+
+If you log in over IPv6, whitelist your network (`2001:db8:1:2::/64`) rather than the address you happen to have today.
 
 ## Database Tables
 
@@ -330,14 +353,15 @@ The plugin creates two database tables:
 
 ### `loginlockdown_login_attempts`
 Stores failed login attempts:
-- `ipAddress`: The IP that made the attempt
+- `ipAddress`: The client the attempt counts against: an IPv4 address, or an IPv6 network such as `2001:db8:1:2::/64`
+- `clientIp`: The exact address that made the attempt (2.3.0+)
 - `username`: The username that was tried
 - `userAgent`: The browser/client user agent
 - `dateAttempted`: When the attempt occurred
 
 ### `loginlockdown_blocked_ips`
 Stores blocked IPs:
-- `ipAddress`: The blocked IP
+- `ipAddress`: The blocked IPv4 address or IPv6 network
 - `attemptCount`: Number of failed attempts
 - `reason`: Why the IP was blocked
 - `blockedUntil`: When the block expires
@@ -375,10 +399,17 @@ php craft login-lockdown/block/list -a
 # Block an IP address manually
 php craft login-lockdown/block/add 192.168.1.100
 
-# Unblock an IP address
-php craft login-lockdown/block/remove 192.168.1.100
+# Block an IPv6 address: blocks its network at the IPv6 Prefix Length
+php craft login-lockdown/block/add 2001:db8:1:2::5
 
-# Check if an IP is blocked
+# Block an IPv6 network directly (/48, /56, /64 or /128)
+php craft login-lockdown/block/add 2001:db8:1::/48
+
+# Unblock an IP address (removes every block covering it) or a network
+php craft login-lockdown/block/remove 192.168.1.100
+php craft login-lockdown/block/remove 2001:db8:1:2::/64
+
+# Check if an IP is blocked, and list its recent failed logins
 php craft login-lockdown/block/check 192.168.1.100
 ```
 
@@ -417,6 +448,9 @@ use johnfmorton\loginlockdown\LoginLockdown;
 
 $ip = '192.168.1.100';
 $isBlocked = LoginLockdown::$plugin->protectionService->isBlocked($ip);
+
+// An IPv6 address is blocked when its network is: true if 2001:db8:1:2::/64 is blocked
+$isBlocked = LoginLockdown::$plugin->protectionService->isBlocked('2001:db8:1:2::5');
 ```
 
 ### Manually block an IP
@@ -424,12 +458,14 @@ $isBlocked = LoginLockdown::$plugin->protectionService->isBlocked($ip);
 ```php
 use johnfmorton\loginlockdown\LoginLockdown;
 
-LoginLockdown::$plugin->protectionService->blockIp(
-    '192.168.1.100',       // IP address
+$key = LoginLockdown::$plugin->protectionService->blockIp(
+    '192.168.1.100',       // IP address, or an IPv6 network such as '2001:db8:1:2::/64'
     0,                     // attempt count (0 for manual)
     'Suspicious activity', // reason
     true                   // isManual
 );
+
+// $key is what was stored: the IPv4 address, or the IPv6 network (2.3.0+)
 ```
 
 ### Manually unblock an IP
@@ -450,6 +486,8 @@ $blockedIps = LoginLockdown::$plugin->protectionService->getBlockedIps();
 
 // Include expired blocks
 $allBlocks = LoginLockdown::$plugin->protectionService->getBlockedIps(true);
+
+// Each record's ipAddress is an IPv4 address or an IPv6 network (2.3.0+)
 ```
 
 ## Troubleshooting

@@ -14,6 +14,7 @@ use Craft;
 use craft\base\Component;
 use craft\db\Query;
 use DateTime;
+use johnfmorton\loginlockdown\helpers\IpKey;
 use johnfmorton\loginlockdown\http\BlockedIpMiddleware;
 use johnfmorton\loginlockdown\LoginLockdown;
 use johnfmorton\loginlockdown\records\BlockedIpRecord;
@@ -62,18 +63,66 @@ class ProtectionService extends Component
             return false;
         }
 
-        // Record the attempt
+        // Attempts are counted per client key: the IPv4 address, or the IPv6 prefix.
+        $key = $this->clientKey($ipAddress);
+        $this->saveAttempt($key, $ipAddress, $username, $userAgent);
+
+        Craft::info("Login Lockdown: Recorded failed login attempt from {$ipAddress} (counted as {$key})", __METHOD__);
+
+        // Check if we should block this client
+        return $this->checkAndBlockIfNeeded($key, $username);
+    }
+
+    /**
+     * The key attempts and blocks for this address are stored under: the IPv4
+     * address, or the IPv6 network at the configured prefix length. A key passed
+     * in comes back in canonical form.
+     */
+    public function clientKey(string $ipAddress): string
+    {
+        return IpKey::forAddress(
+            $ipAddress,
+            LoginLockdown::$plugin->getSettings()->getIpv6PrefixLengthParsed()
+        );
+    }
+
+    /**
+     * The active block covering an address or key, if there is one.
+     *
+     * An IPv6 address is looked up at every supported prefix length, so a block
+     * keeps applying after the prefix setting changes.
+     */
+    public function findActiveBlock(string $ipAddress): ?BlockedIpRecord
+    {
+        /** @var BlockedIpRecord|null $record */
+        $record = BlockedIpRecord::find()
+            ->where(['ipAddress' => IpKey::lookupKeys($ipAddress)])
+            ->andWhere(['>', 'blockedUntil', (new DateTime())->format('Y-m-d H:i:s')])
+            ->orderBy(['blockedUntil' => SORT_DESC])
+            ->one();
+
+        return $record;
+    }
+
+    /**
+     * Save one attempt row under the client key, keeping the real address too.
+     *
+     * The clientIp column arrives with the 2.3.0 migration. Until that has run,
+     * the attempt is saved without it rather than failing the login handler.
+     */
+    private function saveAttempt(string $key, string $ipAddress, ?string $username, ?string $userAgent): void
+    {
         $record = new LoginAttemptRecord();
-        $record->ipAddress = $ipAddress;
+        $record->ipAddress = $key;
         $record->username = $username;
         $record->userAgent = $userAgent;
         $record->dateAttempted = (new DateTime())->format('Y-m-d H:i:s');
+
+        if (!IpKey::isKey($ipAddress) && LoginAttemptRecord::getTableSchema()->getColumn('clientIp') !== null) {
+            $record->setAttribute('clientIp', IpKey::forAddress($ipAddress, 128));
+        }
+
         $record->save();
-
-        Craft::info("Login Lockdown: Recorded failed login attempt from {$ipAddress}", __METHOD__);
-
-        // Check if we should block this IP
-        return $this->checkAndBlockIfNeeded($ipAddress, $username);
     }
 
     /**
@@ -124,14 +173,25 @@ class ProtectionService extends Component
      * @param int $attemptCount Number of failed attempts
      * @param string $reason Reason for blocking
      * @param bool $isManual Whether this is a manual block
+     * @return string The key the block was stored under (an IPv6 address becomes
+     *     its network, such as `2001:db8:1:2::/64`)
+     * @throws \InvalidArgumentException for a range block lookups couldn't find
+     *     (an IPv4 range, or an IPv6 network other than /48, /56, /64 or /128)
      */
     public function blockIp(
         string $ipAddress,
         int $attemptCount = 0,
         string $reason = 'Manual block',
         bool $isManual = false,
-    ): void {
+    ): string {
+        // Block lookups only check IPv4 addresses and IPv6 networks at the
+        // supported prefix lengths, so any other range would never take effect.
+        if (str_contains($ipAddress, '/') && !IpKey::isBlockable($ipAddress)) {
+            throw new \InvalidArgumentException("Login Lockdown can't block {$ipAddress}: use an IP address, or an IPv6 network ending in /48, /56, /64 or /128.");
+        }
+
         $settings = LoginLockdown::$plugin->getSettings();
+        $ipAddress = $this->clientKey($ipAddress);
 
         // Check if already blocked
         /** @var BlockedIpRecord|null $existing */
@@ -179,6 +239,8 @@ class ProtectionService extends Component
         }
 
         Craft::warning("Login Lockdown: Blocked IP {$ipAddress} - {$reason}", __METHOD__);
+
+        return $ipAddress;
     }
 
     /**
@@ -189,12 +251,10 @@ class ProtectionService extends Component
      */
     public function unblockIp(string $ipAddress): bool
     {
-        $record = BlockedIpRecord::find()
-            ->where(['ipAddress' => $ipAddress])
-            ->one();
+        // An address removes every block covering it; a key removes that block.
+        $deleted = BlockedIpRecord::deleteAll(['ipAddress' => IpKey::lookupKeys($ipAddress)]);
 
-        if ($record) {
-            $record->delete();
+        if ($deleted > 0) {
             Craft::info("Login Lockdown: Unblocked IP {$ipAddress}", __METHOD__);
             return true;
         }
@@ -235,6 +295,8 @@ class ProtectionService extends Component
     public function recordBlockedAttemptAndExtend(string $ipAddress, ?string $username = null, ?string $userAgent = null): void
     {
         $settings = LoginLockdown::$plugin->getSettings();
+        $clientIp = $ipAddress;
+        $ipAddress = $this->clientKey($ipAddress);
 
         // Throttle writes: if an attempt for this IP was already recorded within
         // the throttle window, skip persisting this one. This stops a blocked IP
@@ -256,12 +318,7 @@ class ProtectionService extends Component
         }
 
         // Record the attempt
-        $record = new LoginAttemptRecord();
-        $record->ipAddress = $ipAddress;
-        $record->username = $username;
-        $record->userAgent = $userAgent;
-        $record->dateAttempted = (new DateTime())->format('Y-m-d H:i:s');
-        $record->save();
+        $this->saveAttempt($ipAddress, $clientIp, $username, $userAgent);
 
         // Count recent attempts within the window
         $attemptWindow = $settings->getAttemptWindowParsed();
@@ -281,13 +338,8 @@ class ProtectionService extends Component
             ->modify("+{$lockoutDuration} seconds")
             ->format('Y-m-d H:i:s');
 
-        $now = (new DateTime())->format('Y-m-d H:i:s');
-
-        /** @var BlockedIpRecord|null $existing */
-        $existing = BlockedIpRecord::find()
-            ->where(['ipAddress' => $ipAddress])
-            ->andWhere(['>', 'blockedUntil', $now])
-            ->one();
+        // The block covering this client may be stored at another prefix length.
+        $existing = $this->findActiveBlock($clientIp);
 
         if ($existing) {
             $existing->attemptCount = $attemptCount;
@@ -321,14 +373,7 @@ class ProtectionService extends Component
             return false;
         }
 
-        $now = (new DateTime())->format('Y-m-d H:i:s');
-
-        $record = BlockedIpRecord::find()
-            ->where(['ipAddress' => $ipAddress])
-            ->andWhere(['>', 'blockedUntil', $now])
-            ->one();
-
-        return $record !== null;
+        return $this->findActiveBlock($ipAddress) !== null;
     }
 
     /**
@@ -340,7 +385,29 @@ class ProtectionService extends Component
     public function isWhitelisted(string $ipAddress): bool
     {
         $settings = LoginLockdown::$plugin->getSettings();
-        return in_array($ipAddress, $settings->getWhitelistedIps(), true);
+
+        // A single IPv4 address covers that address. A single IPv6 address
+        // covers its /64, because IPv6 addresses change over time, or only
+        // itself when the prefix length is 128.
+        $entryLength = $settings->getIpv6PrefixLengthParsed() === 128 ? 128 : 64;
+
+        foreach ($settings->getWhitelistedIps() as $entry) {
+            $entry = trim((string)$entry);
+
+            // A CIDR range covers the addresses inside it.
+            if (str_contains($entry, '/')) {
+                if (IpKey::rangeContains($entry, $ipAddress)) {
+                    return true;
+                }
+                continue;
+            }
+
+            if (IpKey::rangeContains(IpKey::forAddress($entry, $entryLength), $ipAddress)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -371,7 +438,7 @@ class ProtectionService extends Component
     public function getRecentAttempts(string $ipAddress, int $limit = 10): array
     {
         return LoginAttemptRecord::find()
-            ->where(['ipAddress' => $ipAddress])
+            ->where(['ipAddress' => $this->clientKey($ipAddress)])
             ->orderBy(['dateAttempted' => SORT_DESC])
             ->limit($limit)
             ->all();

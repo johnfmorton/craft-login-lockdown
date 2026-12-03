@@ -16,7 +16,8 @@ use craft\db\ActiveRecord;
  * Login Attempt Record
  *
  * @property int $id
- * @property string $ipAddress
+ * @property string $ipAddress The client key: the IPv4 address, or the IPv6 network
+ * @property string|null $clientIp The real address (2.3.0+)
  * @property string|null $username
  * @property string|null $userAgent
  * @property string $dateAttempted

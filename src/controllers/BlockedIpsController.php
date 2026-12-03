@@ -12,6 +12,7 @@ namespace johnfmorton\loginlockdown\controllers;
 
 use Craft;
 use craft\web\Controller;
+use johnfmorton\loginlockdown\helpers\IpKey;
 use johnfmorton\loginlockdown\LoginLockdown;
 use yii\web\Response;
 
@@ -74,20 +75,20 @@ class BlockedIpsController extends Controller
 
         $ipAddress = Craft::$app->getRequest()->getRequiredBodyParam('ipAddress');
 
-        // Validate IP address format
-        if (!filter_var($ipAddress, FILTER_VALIDATE_IP)) {
-            Craft::$app->getSession()->setError(Craft::t('login-lockdown', 'Invalid IP address format.'));
+        // An IP address, or an IPv6 network at a length block lookups check
+        if (!is_string($ipAddress) || !IpKey::isBlockable($ipAddress)) {
+            Craft::$app->getSession()->setError(Craft::t('login-lockdown', 'Enter an IP address, or an IPv6 network ending in /48, /56, /64 or /128.'));
             return $this->redirectToPostedUrl();
         }
 
-        LoginLockdown::$plugin->protectionService->blockIp(
-            $ipAddress,
+        $key = LoginLockdown::$plugin->protectionService->blockIp(
+            trim($ipAddress),
             0,
             'Manually blocked by admin',
             true
         );
 
-        Craft::$app->getSession()->setNotice(Craft::t('login-lockdown', 'IP address blocked.'));
+        Craft::$app->getSession()->setNotice(Craft::t('login-lockdown', 'Blocked {key}.', ['key' => $key]));
 
         return $this->redirectToPostedUrl();
     }

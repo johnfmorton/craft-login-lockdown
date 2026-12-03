@@ -13,6 +13,7 @@ namespace johnfmorton\loginlockdown\console\controllers;
 use Craft;
 use craft\console\Controller;
 use craft\helpers\Console;
+use johnfmorton\loginlockdown\helpers\IpKey;
 use johnfmorton\loginlockdown\LoginLockdown;
 use yii\console\ExitCode;
 
@@ -117,21 +118,24 @@ class BlockController extends Controller
      */
     public function actionAdd(string $ipAddress): int
     {
-        if (!filter_var($ipAddress, FILTER_VALIDATE_IP)) {
-            $this->stderr("Invalid IP address: {$ipAddress}\n", Console::FG_RED);
+        if (!IpKey::isBlockable($ipAddress)) {
+            $this->stderr("Invalid IP address or IPv6 network (use /48, /56, /64 or /128): {$ipAddress}\n", Console::FG_RED);
             return ExitCode::USAGE;
         }
 
-        LoginLockdown::$plugin->protectionService->blockIp(
+        $key = LoginLockdown::$plugin->protectionService->blockIp(
             $ipAddress,
             0,
             'Blocked via CLI',
             true
         );
 
-        $this->stdout("IP address ");
-        $this->stdout($ipAddress, Console::FG_YELLOW);
-        $this->stdout(" has been blocked.\n");
+        $this->stdout("Blocked ");
+        $this->stdout($key, Console::FG_YELLOW);
+        if (IpKey::isKey($key) && !IpKey::isKey($ipAddress)) {
+            $this->stdout(" (the IPv6 network {$ipAddress} belongs to)");
+        }
+        $this->stdout(".\n");
 
         return ExitCode::OK;
     }
@@ -149,7 +153,7 @@ class BlockController extends Controller
      */
     public function actionRemove(string $ipAddress): int
     {
-        if (!filter_var($ipAddress, FILTER_VALIDATE_IP)) {
+        if (!IpKey::isValid($ipAddress)) {
             $this->stderr("Invalid IP address: {$ipAddress}\n", Console::FG_RED);
             return ExitCode::USAGE;
         }
@@ -180,27 +184,43 @@ class BlockController extends Controller
      */
     public function actionCheck(string $ipAddress): int
     {
-        if (!filter_var($ipAddress, FILTER_VALIDATE_IP)) {
+        if (!IpKey::isValid($ipAddress)) {
             $this->stderr("Invalid IP address: {$ipAddress}\n", Console::FG_RED);
             return ExitCode::USAGE;
         }
 
-        $isBlocked = LoginLockdown::$plugin->protectionService->isBlocked($ipAddress);
-        $isWhitelisted = LoginLockdown::$plugin->protectionService->isWhitelisted($ipAddress);
+        $service = LoginLockdown::$plugin->protectionService;
+        $isBlocked = $service->isBlocked($ipAddress);
+        $isWhitelisted = $service->isWhitelisted($ipAddress);
+        $key = $service->clientKey($ipAddress);
 
         $this->stdout("IP: ");
         $this->stdout($ipAddress, Console::FG_YELLOW);
         $this->stdout("\n");
+        if ($key !== $ipAddress) {
+            $this->stdout("Counted as: {$key}\n");
+        }
 
         if ($isWhitelisted) {
             $this->stdout("Status: ", Console::FG_GREEN);
             $this->stdout("WHITELISTED\n", Console::FG_GREEN);
         } elseif ($isBlocked) {
+            $block = $service->findActiveBlock($ipAddress);
             $this->stdout("Status: ", Console::FG_RED);
-            $this->stdout("BLOCKED\n", Console::FG_RED);
+            $this->stdout("BLOCKED", Console::FG_RED);
+            $this->stdout($block ? " as {$block->ipAddress} until {$block->blockedUntil}\n" : "\n");
         } else {
             $this->stdout("Status: ", Console::FG_GREEN);
             $this->stdout("NOT BLOCKED\n", Console::FG_GREEN);
+        }
+
+        $attempts = $service->getRecentAttempts($ipAddress, 5);
+        if ($attempts) {
+            $this->stdout("Recent failed logins from {$key}:\n");
+            foreach ($attempts as $attempt) {
+                $from = $attempt->clientIp ?? $attempt->ipAddress;
+                $this->stdout("  {$attempt->dateAttempted}  {$from}  " . ($attempt->username ?? '') . "\n");
+            }
         }
 
         return ExitCode::OK;

@@ -59,6 +59,7 @@ class Install extends Migration
             $this->createTable(LoginAttemptRecord::tableName(), [
                 'id' => $this->primaryKey(),
                 'ipAddress' => $this->string(45)->notNull(),
+                'clientIp' => $this->string(45)->null(),
                 'username' => $this->string(255)->null(),
                 'userAgent' => $this->text()->null(),
                 'dateAttempted' => $this->dateTime()->notNull(),

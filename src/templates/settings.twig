@@ -77,10 +77,10 @@
     allowAdd: true,
     allowDelete: true,
     allowReorder: false,
-    addRowLabel: 'Add IP Address'|t('login-lockdown'),
+    addRowLabel: 'Add IP Address or Range'|t('login-lockdown'),
     cols: {
         ip: {
-            heading: 'IP Address'|t('login-lockdown'),
+            heading: 'IP Address or CIDR Range'|t('login-lockdown'),
             type: 'singleline',
         }
     },
@@ -88,9 +88,20 @@
 }) }}
 {% endset %}
 
+{{ forms.autosuggestField({
+    label: 'IPv6 Prefix Length'|t('login-lockdown'),
+    instructions: 'IPv6 addresses that share this many leading bits count as one client, for counting failed logins and blocking. One home or server usually has a whole /64, so blocking a single address does nothing. Use 56 or 48 to cover larger allocations (more innocent visitors share them), or 128 to count each address separately as before 2.3.0. Allowed: 48, 56, 64 or 128. Default: 64.'|t('login-lockdown'),
+    tip: 'Suggested environment variable: `LOGIN_LOCKDOWN_IPV6_PREFIX`'|t('login-lockdown'),
+    id: 'ipv6PrefixLength',
+    name: 'ipv6PrefixLength',
+    value: settings.ipv6PrefixLength,
+    suggestEnvVars: true,
+    errors: settings.getErrors('ipv6PrefixLength'),
+}) }}
+
 {{ forms.field({
     label: 'Whitelisted IP Addresses'|t('login-lockdown'),
-    instructions: 'IP addresses that should never be blocked. Add one per row.'|t('login-lockdown'),
+    instructions: 'IP addresses or CIDR ranges (such as `203.0.113.0/24` or `2001:db8:1:2::/64`) that should never be blocked. Add one per row. A single IPv6 address covers its /64 (or only itself when the IPv6 prefix length is 128), because your IPv6 address changes over time.'|t('login-lockdown'),
     id: 'whitelistedIps',
     errors: settings.getErrors('whitelistedIps') ?? []
 }, whitelistInput) }}

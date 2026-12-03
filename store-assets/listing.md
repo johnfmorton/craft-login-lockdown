@@ -41,7 +41,8 @@ Craft already slows down password guessing. Login Lockdown adds what Craft doesn
 | **Block an IP** after failed logins across *any* usernames | — | — | ✓ Threshold and window you set |
 | **Long lockouts** that grow while the attack continues | — | — | ✓ Default 24 hours |
 | Cover the whole control panel and front-end login forms | — | — | ✓ |
-| Allowlist your own IPs | — | — | ✓ |
+| Count a rotating **IPv6** client as one (by network, default /64) | — | — | ✓ |
+| Allowlist your own IPs and ranges | — | — | ✓ |
 | See and manage blocked IPs and attempt history | — | — | ✓ Control panel and CLI |
 | Get told when an IP is blocked | — | — | ✓ Email and Pushover |
 
@@ -79,7 +80,8 @@ Configure the plugin via **Settings → Login Lockdown** in the control panel.
 | Attempt Window | `900` | integer | Time window in seconds for counting failed attempts (15 min) |
 | Lockout Duration | `86400` | integer | How long to block an IP in seconds (24 hours) |
 | Block Message | (see below) | string | Message displayed to blocked users |
-| Whitelisted IP Addresses | (none) | array | IPs that should never be blocked |
+| IPv6 Prefix Length | `64` | integer | IPv6 addresses sharing this many leading bits count as one client: `48`, `56`, `64` or `128` (exact address). See [How IPv6 clients are counted](https://github.com/johnfmorton/craft-login-lockdown/blob/main/README.md#how-ipv6-clients-are-counted) |
+| Whitelisted IP Addresses | (none) | array | IP addresses and CIDR ranges that should never be blocked |
 
 Default block message: "Access temporarily blocked due to too many failed login attempts. Please try again later."
 

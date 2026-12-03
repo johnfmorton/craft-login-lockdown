@@ -13,6 +13,7 @@ namespace johnfmorton\loginlockdown\models;
 use Craft;
 use craft\base\Model;
 use craft\helpers\App;
+use johnfmorton\loginlockdown\helpers\IpKey;
 
 /**
  * Login Lockdown Settings Model
@@ -50,7 +51,13 @@ class Settings extends Model
     public string|int $lockoutDuration = 86400;
 
     /**
-     * IP addresses that should never be blocked
+     * IPv6 addresses sharing this many leading bits count as one client:
+     * 48, 56, 64 or 128 (exact address). (supports $ENV_VAR syntax)
+     */
+    public string|int $ipv6PrefixLength = 64;
+
+    /**
+     * IP addresses and CIDR ranges that should never be blocked
      */
     private array $_whitelistedIps = [];
 
@@ -231,6 +238,20 @@ class Settings extends Model
     }
 
     /**
+     * Get the parsed IPv6 prefix length (resolves environment variables).
+     *
+     * Anything other than 48, 56, 64 or 128 falls back to 64.
+     */
+    public function getIpv6PrefixLengthParsed(): int
+    {
+        $value = trim((string)App::parseEnv((string)$this->ipv6PrefixLength));
+        if (ctype_digit($value) && in_array((int)$value, IpKey::IPV6_PREFIX_LENGTHS, true)) {
+            return (int)$value;
+        }
+        return IpKey::DEFAULT_IPV6_PREFIX_LENGTH;
+    }
+
+    /**
      * Get the parsed notification throttle in seconds (resolves environment variables).
      *
      * An empty or non-numeric value falls back to the 900-second default rather than
@@ -281,7 +302,36 @@ class Settings extends Model
             [['notificationThrottle', 'maxNotificationsPerHour'], 'validateIntOrEnvVar'],
             [['blockMessage', 'notifyEmail', 'pushoverUserKey', 'pushoverApiToken'], 'string'],
             [['whitelistedIps'], 'each', 'rule' => ['string']],
+            [['whitelistedIps'], 'validateWhitelist'],
+            [['ipv6PrefixLength'], 'validateIpv6PrefixLength'],
         ];
+    }
+
+    /**
+     * Each whitelist entry must be an IP address or a CIDR range. Checked only on
+     * save, so an entry saved by an older version can't break loading.
+     */
+    public function validateWhitelist(string $attribute): void
+    {
+        foreach ($this->getWhitelistedIps() as $entry) {
+            if (!IpKey::isValid((string)$entry)) {
+                $this->addError($attribute, Craft::t('login-lockdown', '“{entry}” isn’t an IP address or a CIDR range such as 2001:db8:1:2::/64.', ['entry' => $entry]));
+            }
+        }
+    }
+
+    /**
+     * Accept an environment variable reference, or 48, 56, 64 or 128.
+     */
+    public function validateIpv6PrefixLength(string $attribute): void
+    {
+        $value = trim((string)$this->$attribute);
+        if (str_starts_with($value, '$')) {
+            return;
+        }
+        if (!ctype_digit($value) || !in_array((int)$value, IpKey::IPV6_PREFIX_LENGTHS, true)) {
+            $this->addError($attribute, Craft::t('login-lockdown', 'Enter 48, 56, 64 or 128, or an environment variable.'));
+        }
     }
 
     /**

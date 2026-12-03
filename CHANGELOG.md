@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+> **Upgrading:** back up your database first. This release runs a migration that can't be reverted. If you log in over IPv6 and use the whitelist, add your IPv6 network (for example `2001:db8:1:2::/64`) rather than a single address. See [Whitelisting IPs](https://github.com/johnfmorton/craft-login-lockdown/blob/main/README.md#whitelisting-ips).
+
+### Security
+
+- **IPv6 clients are now counted and blocked by network.** Failed logins and blocks used the exact address. Every IPv6 customer has at least a /64 (2^64 addresses) and can change address freely, so a client rotating addresses was never blocked, and with a low Maximum Failed Attempts got unlimited guesses. A new **IPv6 Prefix Length** setting (default `64`; `48`, `56` and `128` also allowed) groups IPv6 addresses by network. `128` restores exact-address behavior. IPv4 is unchanged. See [How IPv6 clients are counted](https://github.com/johnfmorton/craft-login-lockdown/blob/main/README.md#how-ipv6-clients-are-counted).
+- IPv4 addresses written in IPv6 form (`::ffff:203.0.113.5`) are treated as the IPv4 address, for counting, blocking and the whitelist.
+
+### Added
+
+- The whitelist accepts CIDR ranges (`203.0.113.0/24`, `2001:db8:1:2::/64`). A single IPv6 address in the whitelist covers its /64 (or only itself when the prefix length is 128). Entries are validated when settings are saved.
+- Manual blocks (Blocked IPs page, `login-lockdown/block/add`, `blockIp()`) accept an IPv6 network ending in `/48`, `/56`, `/64` or `/128`. An IPv6 address is blocked as its network.
+- Each failed attempt records the exact address in a new `clientIp` column. `login-lockdown/block/check` shows which network an address counts as, the block covering it, and its recent failed logins.
+- `ProtectionService::clientKey()` and `findActiveBlock()`. `blockIp()` now returns the key it stored.
+
+### Changed
+
+- Existing blocks keep covering the address they were created for, and keep applying when the prefix length changes later. Block lookups check an IPv6 address at every supported prefix length.
+- The migration adds the `clientIp` column and rewrites stored IPv6 addresses in canonical form (lowercase, zeros compressed). Rows stored as `::ffff:a.b.c.d` are merged into the IPv4 row, keeping the later expiry.
+- Notifications name an IPv6 block as a network, and the Blocked IPs page labels it (for example "IPv6 /64").
+
 ## [2.2.1] - 2026-12-03
 
 ### Fixed

@@ -15,6 +15,7 @@ use craft\base\Component;
 use craft\helpers\Queue;
 use craft\helpers\UrlHelper;
 use DateTime;
+use johnfmorton\loginlockdown\helpers\IpKey;
 use johnfmorton\loginlockdown\jobs\SendBlockNotificationJob;
 use johnfmorton\loginlockdown\LoginLockdown;
 use johnfmorton\loginlockdown\records\BlockedIpRecord;
@@ -164,7 +165,8 @@ class NotificationService extends Component
         $siteName = Craft::$app->getSystemName();
         $activeBlocks = $this->countActiveBlocks();
 
-        $message = "Login Lockdown has blocked IP address {$ipAddress} on {$siteName}.\n\n";
+        $what = IpKey::isKey($ipAddress) ? "the IPv6 network {$ipAddress}" : "IP address {$ipAddress}";
+        $message = "Login Lockdown has blocked {$what} on {$siteName}.\n\n";
         $message .= "Details:\n";
         $message .= "- Failed attempts: {$attemptCount}\n";
 
