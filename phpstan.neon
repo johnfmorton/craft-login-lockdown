@@ -8,3 +8,4 @@ parameters:
     excludePaths:
         # Craft 6 only: built on Laravel classes that a Craft 5 install doesn't have.
         - src/http/BlockedIpMiddleware.php
+        - src/http/FailedLoginListener.php

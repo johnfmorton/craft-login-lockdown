@@ -41,7 +41,7 @@ src/
 
 ### Event Flow
 
-1. **Failed Login Detection**: Plugin listens to `UsersController::EVENT_LOGIN_FAILURE`
+1. **Failed Login Detection**: `LoginLockdown::handleFailedLogin()`, called from Yii's `UsersController::EVENT_LOGIN_FAILURE` on Craft 5 and from Laravel's `Illuminate\Auth\Events\Failed` (`http/FailedLoginListener`) on Craft 6. Never register the Yii event on Craft 6: the yii2 adapter's bridge for it throws for real accounts (6.0.0-beta.1), turning every wrong password into a 500. Test failed logins on Craft 6 with a real account and a password of 8+ characters (shorter ones fail validation before authentication).
 2. **Attempt Recording**: `ProtectionService::recordFailedAttempt()` stores attempt in `loginlockdown_login_attempts`
 3. **Threshold Check**: If attempts exceed `maxAttempts` within `attemptWindow`, IP is blocked
 4. **Block Enforcement**: `LoginLockdown::refuseBlockedLoginRequest()` decides; it's called from `Application::EVENT_BEFORE_ACTION` on Craft 5 and from `http/BlockedIpMiddleware` (Laravel middleware on the `craft.cp` / `craft.web` route groups) on Craft 6, where logins are Laravel routes that never fire Yii's before-action event. `BlockedIpMiddleware.php` uses Laravel classes, so it's excluded from PHPStan's Craft 5 analysis.

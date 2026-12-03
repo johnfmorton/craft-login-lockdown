@@ -23,6 +23,7 @@ use craft\events\LoginFailureEvent;
 use craft\events\RegisterUrlRulesEvent;
 use craft\web\UrlManager;
 use johnfmorton\loginlockdown\http\BlockedIpMiddleware;
+use johnfmorton\loginlockdown\http\FailedLoginListener;
 use johnfmorton\loginlockdown\models\Settings;
 use johnfmorton\loginlockdown\services\NotificationService;
 use johnfmorton\loginlockdown\services\ProtectionService;
@@ -142,35 +143,51 @@ class LoginLockdown extends Plugin
      */
     private function registerFailedLoginHandler(): void
     {
+        // Craft 6: listen to Laravel's Failed event. Registering a Yii listener
+        // would make the yii2 adapter bridge the event, which throws for real
+        // accounts in 6.0.0-beta.1 (see FailedLoginListener).
+        if (self::isCraft6()) {
+            FailedLoginListener::register();
+            return;
+        }
+
         Event::on(
             UsersController::class,
             UsersController::EVENT_LOGIN_FAILURE,
             function(LoginFailureEvent $event) {
-                // Skip console requests
-                if (Craft::$app->getRequest()->getIsConsoleRequest()) {
-                    return;
-                }
-
-                $ipAddress = $this->protectionService->getClientIp();
-                // `user` is null when the login name matches no account (Craft 6 passes
-                // null through the yii2 adapter), so keep the null-safe access even
-                // though Craft 5's types say it's never null.
-                // @phpstan-ignore nullsafe.neverNull
-                $username = $event->user?->username ?? Craft::$app->getRequest()->getBodyParam('loginName');
-                $userAgent = Craft::$app->getRequest()->getUserAgent();
-
-                try {
-                    $this->protectionService->recordFailedAttempt($ipAddress, $username, $userAgent);
-                } catch (\Throwable $e) {
-                    // Log the error but don't disrupt the normal login failure flow
-                    // This ensures users see the normal "Invalid username or password" message
-                    Craft::error(
-                        "Login Lockdown: Error recording failed attempt: " . $e->getMessage(),
-                        __METHOD__
-                    );
-                }
+                $this->handleFailedLogin(
+                    $event->user->username ?? Craft::$app->getRequest()->getBodyParam('loginName'),
+                    Craft::$app->getRequest()->getUserAgent(),
+                );
             }
         );
+    }
+
+    /**
+     * Record a failed login from the current request. Shared by the Craft 5
+     * (Yii event) and Craft 6 (Laravel event) handlers.
+     *
+     * @param string|null $username The login name that was tried
+     * @param string|null $userAgent The client's user agent
+     */
+    public function handleFailedLogin(?string $username, ?string $userAgent): void
+    {
+        // Skip console requests
+        if (Craft::$app->getRequest()->getIsConsoleRequest()) {
+            return;
+        }
+
+        try {
+            $ipAddress = $this->protectionService->getClientIp();
+            $this->protectionService->recordFailedAttempt($ipAddress, $username, $userAgent);
+        } catch (\Throwable $e) {
+            // Log the error but don't disrupt the normal login failure flow
+            // This ensures users see the normal "Invalid username or password" message
+            Craft::error(
+                "Login Lockdown: Error recording failed attempt: " . $e->getMessage(),
+                __METHOD__
+            );
+        }
     }
 
     /**

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.1] - 2026-12-03
+
+### Fixed
+
+- **Craft CMS 6: failed logins to real accounts are counted again.** On Craft 6 (tested on 6.0.0-beta.1), a wrong password for an existing account returned an HTTP 500 error and wasn't recorded, so those attempts never led to a block. Only unknown usernames were counted. The yii2 adapter turns Craft 6's login-failure event into Yii's `EVENT_LOGIN_FAILURE` for plugins that listen to it, but builds it with a user class the event doesn't accept. On Craft 6 the plugin now listens to Laravel's `Illuminate\Auth\Events\Failed` directly, so the adapter's conversion never runs. Craft 5 is unchanged.
+
 ## [2.2.0] - 2026-12-03
 
 ### Added
@@ -113,7 +119,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Proxy-aware IP detection (Cloudflare, X-Forwarded-For, X-Real-IP)
 - Environment variable support for all settings using `$ENV_VAR` syntax
 
-[Unreleased]: https://github.com/johnfmorton/craft-login-lockdown/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/johnfmorton/craft-login-lockdown/compare/v2.2.1...HEAD
+[2.2.1]: https://github.com/johnfmorton/craft-login-lockdown/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/johnfmorton/craft-login-lockdown/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/johnfmorton/craft-login-lockdown/compare/v2.0.1...v2.1.0
 [2.0.1]: https://github.com/johnfmorton/craft-login-lockdown/compare/v2.0.0...v2.0.1
