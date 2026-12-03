@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-03
+
 > **Upgrading:** back up your database first. This release runs a migration that can't be reverted. If you log in over IPv6 and use the whitelist, add your IPv6 network (for example `2001:db8:1:2::/64`) rather than a single address. See [Whitelisting IPs](https://github.com/johnfmorton/craft-login-lockdown/blob/main/README.md#whitelisting-ips).
 
 ### Security
@@ -139,7 +141,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Proxy-aware IP detection (Cloudflare, X-Forwarded-For, X-Real-IP)
 - Environment variable support for all settings using `$ENV_VAR` syntax
 
-[Unreleased]: https://github.com/johnfmorton/craft-login-lockdown/compare/v2.2.1...HEAD
+[Unreleased]: https://github.com/johnfmorton/craft-login-lockdown/compare/v2.3.0...HEAD
+[2.3.0]: https://github.com/johnfmorton/craft-login-lockdown/compare/v2.2.1...v2.3.0
 [2.2.1]: https://github.com/johnfmorton/craft-login-lockdown/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/johnfmorton/craft-login-lockdown/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/johnfmorton/craft-login-lockdown/compare/v2.0.1...v2.1.0
