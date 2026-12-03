@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-03
+
 ### Added
 
 - **Notification throttling.** A new **Notification Throttle** setting (default 900 seconds) sends the first block alert straight away, then collects blocks in the following window into one digest. A visitor rotating through many IP addresses used to trigger one email and one Pushover alert per address. Set it to `0` to get an alert for every block, as before.
@@ -111,7 +113,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Proxy-aware IP detection (Cloudflare, X-Forwarded-For, X-Real-IP)
 - Environment variable support for all settings using `$ENV_VAR` syntax
 
-[Unreleased]: https://github.com/johnfmorton/craft-login-lockdown/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/johnfmorton/craft-login-lockdown/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/johnfmorton/craft-login-lockdown/compare/v2.1.0...v2.2.0
+[2.1.0]: https://github.com/johnfmorton/craft-login-lockdown/compare/v2.0.1...v2.1.0
+[2.0.1]: https://github.com/johnfmorton/craft-login-lockdown/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/johnfmorton/craft-login-lockdown/compare/v1.0.5...v2.0.0
 [1.0.5]: https://github.com/johnfmorton/craft-login-lockdown/compare/v1.0.4...v1.0.5
 [1.0.4]: https://github.com/johnfmorton/craft-login-lockdown/compare/v1.0.3...v1.0.4
