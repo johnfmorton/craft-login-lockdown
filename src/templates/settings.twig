@@ -120,6 +120,27 @@
     suggestEnvVars: true,
 }) }}
 
+{{ forms.autosuggestField({
+    label: 'Notification Throttle (seconds)'|t('login-lockdown'),
+    instructions: 'The first block alerts straight away. Blocks in the next this-many seconds are collected into one digest instead of separate alerts. 0 sends an alert for every block. Default: 900 (15 minutes).'|t('login-lockdown'),
+    tip: 'Notifications are sent from the queue. Make sure the queue is running.'|t('login-lockdown'),
+    id: 'notificationThrottle',
+    name: 'notificationThrottle',
+    value: settings.notificationThrottle,
+    suggestEnvVars: true,
+    errors: settings.getErrors('notificationThrottle'),
+}) }}
+
+{{ forms.autosuggestField({
+    label: 'Max Notifications per Hour'|t('login-lockdown'),
+    instructions: 'The most alerts and digests sent in one hour, even when the throttle is 0. IPs are still blocked once it is reached. Default: 12.'|t('login-lockdown'),
+    id: 'maxNotificationsPerHour',
+    name: 'maxNotificationsPerHour',
+    value: settings.maxNotificationsPerHour,
+    suggestEnvVars: true,
+    errors: settings.getErrors('maxNotificationsPerHour'),
+}) }}
+
 <hr>
 
 <h3>{{ 'Pushover Notifications'|t('login-lockdown') }}</h3>

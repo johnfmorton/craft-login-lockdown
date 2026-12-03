@@ -26,7 +26,7 @@ Everything below the rule is the Markdown for the long description field.
 
 ---
 
-_Login Lockdown_ stops brute force password attacks at the source. It tracks failed logins per IP address and blocks an IP that keeps failing from logging in to the control panel and your front-end login forms, for as long as you choose. You're notified by email or Pushover when it happens.
+_Login Lockdown_ stops brute force password attacks at the source. It tracks failed logins per IP address and blocks an IP that keeps failing from logging in to the control panel and your front-end login forms, for as long as you choose. You're notified by email or Pushover when it happens, with one digest instead of a flood when many addresses are blocked at once.
 
 ## Login Lockdown and Craft's built-in protection
 
@@ -92,6 +92,8 @@ Default block message: "Access temporarily blocked due to too many failed login 
 | Enable Pushover | `false` | boolean | Send push notifications via Pushover |
 | Pushover User Key | (empty) | string | Your Pushover user key |
 | Pushover API Token | (empty) | string | Your Pushover application API token |
+| Notification Throttle | `900` | integer | Seconds after an alert during which further blocks go into one digest instead of separate alerts. `0` sends an alert for every block |
+| Max Notifications per Hour | `12` | integer | The most alerts and digests sent in one clock hour, even when the throttle is `0` |
 
 ### Environment Variable Support
 

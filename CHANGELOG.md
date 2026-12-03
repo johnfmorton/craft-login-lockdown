@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Notification throttling.** A new **Notification Throttle** setting (default 900 seconds) sends the first block alert straight away, then collects blocks in the following window into one digest. A visitor rotating through many IP addresses used to trigger one email and one Pushover alert per address. Set it to `0` to get an alert for every block, as before.
+- **Max Notifications per Hour** (default 12) caps alerts and digests together, even with the throttle off. Blocking isn't affected; once the cap is reached, the plugin logs one warning per hour.
+- Notifications show how many IPs are blocked right now and link to the Blocked IPs page.
+
+### Changed
+
+- **Notifications are sent from the queue**, not during the failed login, so a failed login no longer waits on your mail server or Pushover's API (up to 10 seconds). Alerts arrive as soon as your queue runs them: within seconds with a queue daemon, within a minute with a `queue/run` cron job. With only Craft's `runQueueAutomatically` and no daemon or cron, they wait until someone opens the control panel. See [Notifications are sent from the queue](https://github.com/johnfmorton/craft-login-lockdown/blob/main/README.md#notifications-are-sent-from-the-queue). If the job can't be queued, that alert is sent directly and an error is logged.
+- **After updating, restart any long-running queue worker** (`craft queue/listen`, or `php artisan queue:restart` on Craft 6). A worker still running the old code can't run the new notification job.
+- A Pushover alert is now one short line; the details are in the email. Digests are sent at Pushover priority -1, so they don't make a sound.
+- The "Blocked at" and "Block expires" times in an alert are when the block happened, not when the queue sent the message.
+
 ## [2.1.0] - 2026-11-12
 
 ### Added

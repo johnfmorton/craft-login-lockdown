@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 namespace johnfmorton\loginlockdown\models;
 
+use Craft;
 use craft\base\Model;
 use craft\helpers\App;
 
@@ -118,6 +119,18 @@ class Settings extends Model
      */
     public string $pushoverApiToken = '';
 
+    /**
+     * Seconds after a block alert during which further blocks are counted, not sent,
+     * then reported in one digest. 0 sends one alert per block. (supports $ENV_VAR syntax)
+     */
+    public string|int $notificationThrottle = 900;
+
+    /**
+     * Most notifications (alerts and digests together) sent in one clock hour.
+     * Applies even when the throttle is 0. (supports $ENV_VAR syntax)
+     */
+    public string|int $maxNotificationsPerHour = 12;
+
     // =========================================================================
     // Parsed Getter Methods - Use these to get resolved values
     // =========================================================================
@@ -218,6 +231,36 @@ class Settings extends Model
     }
 
     /**
+     * Get the parsed notification throttle in seconds (resolves environment variables).
+     *
+     * An empty or non-numeric value falls back to the 900-second default rather than
+     * becoming 0, which would turn throttling off. Negative values become 0.
+     */
+    public function getNotificationThrottleParsed(): int
+    {
+        $value = trim((string)App::parseEnv((string)$this->notificationThrottle));
+        if (!is_numeric($value)) {
+            return 900;
+        }
+        return max(0, (int)$value);
+    }
+
+    /**
+     * Get the parsed hourly notification ceiling (resolves environment variables).
+     *
+     * An empty or non-numeric value falls back to the default of 12. The ceiling is
+     * at least 1, so it can never become "unlimited" by accident.
+     */
+    public function getMaxNotificationsPerHourParsed(): int
+    {
+        $value = trim((string)App::parseEnv((string)$this->maxNotificationsPerHour));
+        if (!is_numeric($value)) {
+            return 12;
+        }
+        return max(1, (int)$value);
+    }
+
+    /**
      * @inheritdoc
      */
     public function attributes(): array
@@ -235,8 +278,25 @@ class Settings extends Model
         return [
             [['enabled', 'notifyOnBlock', 'pushoverEnabled', 'protectFrontEndLogin'], 'safe'], // Allow string or bool
             [['maxAttempts', 'attemptWindow', 'lockoutDuration'], 'safe'], // Allow string or int
+            [['notificationThrottle', 'maxNotificationsPerHour'], 'validateIntOrEnvVar'],
             [['blockMessage', 'notifyEmail', 'pushoverUserKey', 'pushoverApiToken'], 'string'],
             [['whitelistedIps'], 'each', 'rule' => ['string']],
         ];
+    }
+
+    /**
+     * Accept an environment variable reference, or a whole number no lower than
+     * the setting's minimum (0 for the throttle, 1 for the hourly ceiling).
+     */
+    public function validateIntOrEnvVar(string $attribute): void
+    {
+        $value = trim((string)$this->$attribute);
+        if (str_starts_with($value, '$')) {
+            return;
+        }
+        $min = $attribute === 'maxNotificationsPerHour' ? 1 : 0;
+        if ($value === '' || !ctype_digit($value) || (int)$value < $min) {
+            $this->addError($attribute, Craft::t('login-lockdown', 'Enter a whole number of at least {min}, or an environment variable.', ['min' => $min]));
+        }
     }
 }

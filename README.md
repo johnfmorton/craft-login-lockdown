@@ -199,6 +199,8 @@ Configure the plugin via **Settings → Login Lockdown** in the control panel.
 | Enable Pushover | `false` | boolean | Send push notifications via Pushover |
 | Pushover User Key | (empty) | string | Your Pushover user key |
 | Pushover API Token | (empty) | string | Your Pushover application API token |
+| Notification Throttle | `900` | integer | Seconds after an alert during which further blocks go into one digest instead of separate alerts. `0` sends an alert for every block |
+| Max Notifications per Hour | `12` | integer | The most alerts and digests sent in one clock hour, even when the throttle is `0` |
 
 ### Environment Variable Support
 
@@ -225,6 +227,8 @@ LOGIN_LOCKDOWN_LOCKOUT_DURATION=3600
 # Notification settings
 LOGIN_LOCKDOWN_NOTIFY=true
 SECURITY_EMAIL=security@example.com
+LOGIN_LOCKDOWN_NOTIFY_THROTTLE=900
+LOGIN_LOCKDOWN_MAX_NOTIFICATIONS_PER_HOUR=12
 
 # Pushover credentials
 PUSHOVER_ENABLED=true
@@ -271,7 +275,28 @@ The plugin adds a "Login Lockdown" section to the control panel navigation where
 
 ## Notifications
 
-When enabled, the plugin can send notifications each time an IP is blocked:
+When enabled, the plugin sends an email and/or Pushover notification when an IP is blocked.
+
+### Notifications are sent from the queue
+
+Notifications are sent by a queue job, not during the failed login. A failed login never waits on your mail server or Pushover. If the job can't be queued, the plugin logs an error and sends that alert directly instead.
+
+**How soon an alert arrives depends on how your queue runs:**
+
+- **A queue daemon** (`craft queue/listen` under Supervisor or Forge's daemons; on Craft 6, `php artisan queue:work`) sends alerts within seconds. Recommended.
+- **A cron job** running `craft queue/run` every minute sends them within a minute.
+- **Only Craft's `runQueueAutomatically`** (the default, with no daemon or cron) runs queued jobs when someone loads a control panel page. A failed login doesn't trigger it, so alerts wait until the next time someone opens the control panel.
+
+After updating the plugin, restart a long-running queue worker (`craft queue/listen`, or `php artisan queue:restart` on Craft 6) so it loads the new notification code.
+
+### Throttling and digests
+
+An attacker who rotates IP addresses, such as a botnet or one IPv6 network, gets every address blocked, but would otherwise trigger one notification per address. To keep that from flooding your inbox and phone:
+
+- **Notification Throttle** (default 900 seconds): the first block sends an alert straight away and opens a window of this many seconds. Blocks during the window aren't sent individually. When it closes you get one digest, such as "Login Lockdown blocked 37 IPs on My Site in the last 15 minutes that weren't sent as separate alerts", listing the first 50 addresses and linking to the Blocked IPs page. Set it to `0` to get an alert for every block.
+- **Max Notifications per Hour** (default 12): a ceiling on alerts and digests together in one clock hour, even when the throttle is `0`. When it's reached, blocking carries on as normal, further notifications are skipped, and the plugin logs one warning for that hour. With a throttle set, blocks that miss their alert are still counted in the window's digest if there's room for it.
+
+Pushover digests are sent at low priority (no sound or vibration). Every message includes how many IPs are blocked right now.
 
 ### Email Notifications
 
